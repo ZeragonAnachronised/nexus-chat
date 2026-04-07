@@ -1,0 +1,40 @@
+@startuml Use_Cases_Diagram
+title Диаграмма прецедентов веб-приложения
+
+actor "Гость" as Guest
+actor "Пользователь" as User
+
+rectangle "Веб-чат" {
+
+    ' Аутентификация
+    usecase "Регистрация / Вход" as UC_Auth
+    usecase "Выход" as UC_Logout
+
+    ' Профиль
+    usecase "Управление профилем" as UC_Profile
+    usecase "Поиск пользователей" as UC_Search
+
+    ' Чаты
+    usecase "Просмотр чатов" as UC_Chats
+    usecase "Общение в чате" as UC_Messaging
+
+    ' Группы
+    usecase "Управление группами" as UC_Groups
+}
+
+' Связи акторов
+Guest --> UC_Auth
+
+User --> UC_Logout
+User --> UC_Profile
+User --> UC_Search
+User --> UC_Chats
+User --> UC_Messaging
+User --> UC_Groups
+
+' Логика
+UC_Auth --> UC_Chats : <<include>>
+UC_Chats --> UC_Messaging : <<include>>
+UC_Groups --> UC_Messaging : <<include>>
+
+@enduml
