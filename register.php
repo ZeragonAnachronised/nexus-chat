@@ -46,7 +46,7 @@ $authError = isset($_GET['auth_error']) ? $_GET['auth_error'] : '';
             </form>
 
             <div class="profile-actions">
-                <a href="index.php" class="secondary-link">На главную</a>
+                <a href="index.php" class="secondary-link">Назад</a>
                 <a href="login.php" class="secondary-link">К авторизации</a>
             </div>
         </div>
