@@ -3,7 +3,7 @@ require_once 'media_utils.php';
 
 function getCurrentUser(PDO $pdo, int $userId): ?array
 {
-    $stmt = $pdo->prepare('SELECT id, nickname, user_tag, email, status_text, avatar_path, theme_preference FROM users WHERE id = ?');
+    $stmt = $pdo->prepare('SELECT id, nickname, user_tag, email, status_text, avatar_path, theme_preference, is_admin, is_blocked FROM users WHERE id = ?');
     $stmt->execute([$userId]);
     $row = $stmt->fetch();
     if ($row) {

@@ -883,6 +883,7 @@ button:hover {
     margin: 8px 0;
     object-fit: cover;
     border: 1px solid #d8c7b6;
+    cursor: zoom-in;
 }
 
 .message-form {
@@ -1041,6 +1042,32 @@ button:hover {
     justify-content: center;
     padding: 20px;
     z-index: 1000;
+}
+
+.image-viewer-overlay {
+    position: fixed;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 14px;
+    background: rgba(20, 16, 14, 0.88);
+    z-index: 1200;
+    cursor: zoom-out;
+}
+
+.image-viewer-overlay.hidden {
+    display: none;
+}
+
+.image-viewer-image {
+    max-width: 100%;
+    max-height: 100%;
+    width: auto;
+    height: auto;
+    object-fit: contain;
+    border-radius: 12px;
+    box-shadow: 0 16px 50px rgba(0, 0, 0, 0.42);
 }
 
 .modal-card {
@@ -1555,6 +1582,10 @@ body.theme-dark .reply-preview-text {
     color: #b9c3d9;
 }
 
+body.theme-dark .image-viewer-overlay {
+    background: rgba(7, 9, 14, 0.92);
+}
+
 body.theme-dark .reply-preview-title {
     color: #f4f7ff;
 }
@@ -1643,13 +1674,23 @@ body.theme-dark .group-avatar-preview {
     }
 
     .message-form {
-        flex-wrap: wrap;
+        flex-wrap: nowrap;
+        gap: 8px;
     }
 
-    .message-form input,
-    .message-form button,
-    .message-image-button {
-        width: 100%;
+    .message-form input#messageInput {
+        width: auto;
+        flex: 1;
+        min-width: 0;
+    }
+
+    .message-form #messageImageButton,
+    .message-form #messageDocumentButton,
+    .message-form #messageSendButton {
+        width: 44px;
+        min-width: 44px;
+        height: 44px;
+        flex-shrink: 0;
     }
 
     .message-text,
@@ -1660,9 +1701,16 @@ body.theme-dark .group-avatar-preview {
     }
 
     .active-chat-head {
+        display: flex;
         flex-direction: column;
         align-items: flex-start;
         gap: 10px;
+        position: sticky;
+        top: 0;
+        z-index: 15;
+        background: #fff8f0;
+        padding: 6px 0 10px;
+        margin-top: -6px;
     }
 
     .leave-chat-button {
@@ -1710,6 +1758,12 @@ body.theme-dark .group-avatar-preview {
     .avatar-upload-button,
     .logout-bottom {
         width: 100%;
+    }
+}
+
+@media (max-width: 900px) {
+    body.theme-dark .active-chat-head {
+        background: rgba(29, 34, 48, 0.95);
     }
 }
 

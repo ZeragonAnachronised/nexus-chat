@@ -1,6 +1,7 @@
 <?php
 require 'init.php';
 require 'chat_utils.php';
+require_once 'src/Services/ModerationService.php';
 
 header('Content-Type: application/json; charset=utf-8');
 
@@ -20,6 +21,8 @@ $groupId = isset($_POST['group_id']) ? (int) $_POST['group_id'] : 0;
 $action = isset($_POST['action']) ? trim($_POST['action']) : '';
 $targetUserId = isset($_POST['target_user_id']) ? (int) $_POST['target_user_id'] : 0;
 $currentUserId = (int) $_SESSION['user_id'];
+
+ModerationService::ensureUserNotBlocked($pdo, $currentUserId);
 
 if ($groupId <= 0 || !in_array($action, ['add', 'remove'], true) || $targetUserId <= 0) {
     http_response_code(422);

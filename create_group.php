@@ -1,6 +1,7 @@
 <?php
 require 'init.php';
 require_once 'media_utils.php';
+require_once 'src/Services/ModerationService.php';
 
 header('Content-Type: application/json; charset=utf-8');
 
@@ -20,6 +21,8 @@ $groupName = isset($_POST['group_name']) ? trim($_POST['group_name']) : '';
 $invitedUserIds = isset($_POST['invited_user_ids']) && is_array($_POST['invited_user_ids']) ? $_POST['invited_user_ids'] : [];
 $creatorId = (int) $_SESSION['user_id'];
 $groupAvatarUpload = isset($_FILES['group_avatar']) ? $_FILES['group_avatar'] : null;
+
+ModerationService::ensureUserNotBlocked($pdo, $creatorId);
 
 if (mb_strlen($groupName) < 2) {
     http_response_code(422);

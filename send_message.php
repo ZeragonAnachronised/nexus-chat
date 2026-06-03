@@ -2,6 +2,8 @@
 require 'init.php';
 require 'chat_utils.php';
 require_once 'media_utils.php';
+require_once 'lib/CryptoService.php';
+require_once 'src/Services/ModerationService.php';
 
 header('Content-Type: application/json; charset=utf-8');
 
@@ -23,8 +25,13 @@ $currentUserId = (int) $_SESSION['user_id'];
 $message = isset($_POST['message']) ? trim($_POST['message']) : '';
 $replyToMessageId = isset($_POST['reply_to_message_id']) ? (int) $_POST['reply_to_message_id'] : 0;
 $imageData = isset($_FILES['image']) ? storeUploadedImage($_FILES['image'], $chatType . '/' . $chatId . '/messages') : null;
+$documentData = isset($_FILES['document'])
+    ? storeUploadedAttachment($_FILES['document'], $chatType . '/' . $chatId . '/documents', getAllowedDocumentMimeMap(), 12 * 1024 * 1024)
+    : null;
 
-if ($message === '' && !$imageData) {
+ModerationService::ensureUserNotBlocked($pdo, $currentUserId);
+
+if ($message === '' && !$imageData && !$documentData) {
     http_response_code(422);
     echo json_encode(['ok' => false, 'error' => 'empty_message'], JSON_UNESCAPED_UNICODE);
     exit;
@@ -52,6 +59,11 @@ if (mb_strlen($message) > 1000) {
     $message = mb_substr($message, 0, 1000);
 }
 
+$encryptedMessage = CryptoService::encrypt($message, [
+    'chat_type' => $chatType,
+    'chat_id' => $chatId,
+]);
+
 if ($chatType === 'private') {
     $replyToMessageId = $replyToMessageId > 0 ? $replyToMessageId : null;
     if ($replyToMessageId !== null) {
@@ -64,19 +76,63 @@ if ($chatType === 'private') {
         }
     }
 
-    $stmt = $pdo->prepare(
-        'INSERT INTO private_messages (chat_id, sender_id, message_text, image_path, image_mime, image_original_name, reply_to_message_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?)'
-    );
-    $stmt->execute([
-        $chatId,
-        $currentUserId,
-        $message !== '' ? $message : null,
-        $imageData ? $imageData['relative_path'] : null,
-        $imageData ? $imageData['mime_type'] : null,
-        $imageData ? $imageData['original_name'] : null,
-        $replyToMessageId
-    ]);
+    $pdo->beginTransaction();
+    try {
+        $stmt = $pdo->prepare(
+            'INSERT INTO private_messages (
+                chat_id, sender_id, message_text, message_ciphertext, message_nonce, message_tag, message_key_version,
+                image_path, image_mime, image_original_name, reply_to_message_id
+             ) VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?)'
+        );
+        $stmt->execute([
+            $chatId,
+            $currentUserId,
+            $encryptedMessage['ciphertext'],
+            $encryptedMessage['nonce'],
+            $encryptedMessage['tag'],
+            $encryptedMessage['key_version'],
+            $imageData ? $imageData['relative_path'] : null,
+            $imageData ? $imageData['mime_type'] : null,
+            $imageData ? $imageData['original_name'] : null,
+            $replyToMessageId
+        ]);
+
+        $messageId = (int) $pdo->lastInsertId();
+        $attachStmt = $pdo->prepare(
+            'INSERT INTO message_attachments (chat_type, message_id, kind, file_path, mime_type, original_name, size_bytes)
+             VALUES (?, ?, ?, ?, ?, ?, ?)'
+        );
+        if ($imageData) {
+            $attachStmt->execute([
+                'private',
+                $messageId,
+                'image',
+                $imageData['relative_path'],
+                $imageData['mime_type'],
+                $imageData['original_name'],
+                (int) ($imageData['size_bytes'] ?? 0),
+            ]);
+        }
+        if ($documentData) {
+            $attachStmt->execute([
+                'private',
+                $messageId,
+                'document',
+                $documentData['relative_path'],
+                $documentData['mime_type'],
+                $documentData['original_name'],
+                (int) ($documentData['size_bytes'] ?? 0),
+            ]);
+        }
+        $pdo->commit();
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        http_response_code(500);
+        echo json_encode(['ok' => false, 'error' => 'server_error'], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
 } else {
     $replyToMessageId = $replyToMessageId > 0 ? $replyToMessageId : null;
     if ($replyToMessageId !== null) {
@@ -89,19 +145,63 @@ if ($chatType === 'private') {
         }
     }
 
-    $stmt = $pdo->prepare(
-        'INSERT INTO group_messages (group_chat_id, sender_id, message_text, image_path, image_mime, image_original_name, reply_to_message_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?)'
-    );
-    $stmt->execute([
-        $chatId,
-        $currentUserId,
-        $message !== '' ? $message : null,
-        $imageData ? $imageData['relative_path'] : null,
-        $imageData ? $imageData['mime_type'] : null,
-        $imageData ? $imageData['original_name'] : null,
-        $replyToMessageId
-    ]);
+    $pdo->beginTransaction();
+    try {
+        $stmt = $pdo->prepare(
+            'INSERT INTO group_messages (
+                group_chat_id, sender_id, message_text, message_ciphertext, message_nonce, message_tag, message_key_version,
+                image_path, image_mime, image_original_name, reply_to_message_id
+             ) VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?)'
+        );
+        $stmt->execute([
+            $chatId,
+            $currentUserId,
+            $encryptedMessage['ciphertext'],
+            $encryptedMessage['nonce'],
+            $encryptedMessage['tag'],
+            $encryptedMessage['key_version'],
+            $imageData ? $imageData['relative_path'] : null,
+            $imageData ? $imageData['mime_type'] : null,
+            $imageData ? $imageData['original_name'] : null,
+            $replyToMessageId
+        ]);
+
+        $messageId = (int) $pdo->lastInsertId();
+        $attachStmt = $pdo->prepare(
+            'INSERT INTO message_attachments (chat_type, message_id, kind, file_path, mime_type, original_name, size_bytes)
+             VALUES (?, ?, ?, ?, ?, ?, ?)'
+        );
+        if ($imageData) {
+            $attachStmt->execute([
+                'group',
+                $messageId,
+                'image',
+                $imageData['relative_path'],
+                $imageData['mime_type'],
+                $imageData['original_name'],
+                (int) ($imageData['size_bytes'] ?? 0),
+            ]);
+        }
+        if ($documentData) {
+            $attachStmt->execute([
+                'group',
+                $messageId,
+                'document',
+                $documentData['relative_path'],
+                $documentData['mime_type'],
+                $documentData['original_name'],
+                (int) ($documentData['size_bytes'] ?? 0),
+            ]);
+        }
+        $pdo->commit();
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        http_response_code(500);
+        echo json_encode(['ok' => false, 'error' => 'server_error'], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
 }
 
 echo json_encode(['ok' => true], JSON_UNESCAPED_UNICODE);

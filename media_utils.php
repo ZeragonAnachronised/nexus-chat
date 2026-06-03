@@ -24,7 +24,18 @@ function getAllowedImageMimeMap(): array
     ];
 }
 
-function storeUploadedImage(array $file, string $relativeDirectory): ?array
+function getAllowedDocumentMimeMap(): array
+{
+    return [
+        'application/pdf' => 'pdf',
+        'application/msword' => 'doc',
+        'application/vnd.openxmlformats-officedocument.wordprocessingml.document' => 'docx',
+        'application/vnd.ms-excel' => 'xls',
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' => 'xlsx',
+    ];
+}
+
+function storeUploadedAttachment(array $file, string $relativeDirectory, array $allowedMimeMap, int $maxSizeBytes): ?array
 {
     if (!isset($file['error']) || $file['error'] !== UPLOAD_ERR_OK) {
         return null;
@@ -34,14 +45,12 @@ function storeUploadedImage(array $file, string $relativeDirectory): ?array
         return null;
     }
 
-    if (!isset($file['size']) || (int) $file['size'] <= 0 || (int) $file['size'] > 8 * 1024 * 1024) {
+    if (!isset($file['size']) || (int) $file['size'] <= 0 || (int) $file['size'] > $maxSizeBytes) {
         return null;
     }
 
     $finfo = new finfo(FILEINFO_MIME_TYPE);
     $mimeType = (string) $finfo->file($file['tmp_name']);
-    $allowedMimeMap = getAllowedImageMimeMap();
-
     if (!isset($allowedMimeMap[$mimeType])) {
         return null;
     }
@@ -57,8 +66,14 @@ function storeUploadedImage(array $file, string $relativeDirectory): ?array
     return [
         'relative_path' => trim($relativeDirectory, '/\\') . '/' . $filename,
         'mime_type' => $mimeType,
-        'original_name' => isset($file['name']) ? (string) $file['name'] : $filename
+        'original_name' => isset($file['name']) ? (string) $file['name'] : $filename,
+        'size_bytes' => (int) $file['size'],
     ];
+}
+
+function storeUploadedImage(array $file, string $relativeDirectory): ?array
+{
+    return storeUploadedAttachment($file, $relativeDirectory, getAllowedImageMimeMap(), 8 * 1024 * 1024);
 }
 
 function buildAvatarUrl(int $userId): string

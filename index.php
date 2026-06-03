@@ -49,6 +49,11 @@
                         </a>
                         <span id="currentNickname"><?= htmlspecialchars($currentUser['nickname'], ENT_QUOTES, 'UTF-8') ?></span>
                     </div>
+                    <?php if (!empty($currentUser['is_admin'])): ?>
+                        <div class="top-actions">
+                            <a class="top-link" href="admin/index.php">Админка</a>
+                        </div>
+                    <?php endif; ?>
                 </div>
                 <div class="messenger">
                     <div class="left-panel">
@@ -120,9 +125,15 @@
                             </div>
                             <form id="messageForm" class="message-form">
                                 <input type="file" id="messageImageInput" class="hidden" accept="image/png,image/jpeg,image/webp,image/gif">
+                                <input type="file" id="messageDocumentInput" class="hidden" accept=".pdf,.doc,.docx,.xls,.xlsx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet">
                                 <button type="button" id="messageImageButton" class="message-image-button icon-button" aria-label="Прикрепить изображение" title="Прикрепить изображение">
                                     <svg viewBox="0 0 24 24" aria-hidden="true">
                                         <path d="M21 19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v14Zm-2 0V5H5v14h14Zm-3-2H8l2.5-3 1.8 2.2 1.2-1.5L16 17Zm-6.5-6.5A1.5 1.5 0 1 0 9.5 7a1.5 1.5 0 0 0 0 3.5Z"></path>
+                                    </svg>
+                                </button>
+                                <button type="button" id="messageDocumentButton" class="message-image-button icon-button" aria-label="Прикрепить документ" title="Прикрепить документ">
+                                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                                        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Zm0 2.5L18.5 9H14ZM8 13h8v2H8Zm0 4h8v2H8Z"></path>
                                     </svg>
                                 </button>
                                 <input type="text" id="messageInput" maxlength="1000" placeholder="Введите сообщение" autocomplete="off">
@@ -239,6 +250,10 @@
                         <div id="messageReadersList" class="group-members-list"></div>
                     </div>
                 </div>
+
+                <div id="imageViewerOverlay" class="image-viewer-overlay hidden" aria-hidden="true">
+                    <img id="imageViewerImage" class="image-viewer-image" src="" alt="Просмотр изображения">
+                </div>
             <?php endif; ?>
         </div>
     </div>
@@ -250,6 +265,7 @@
             window.currentUserId = <?= (int) $currentUser['id'] ?>;
         </script>
         <script src="custom_selects.js"></script>
+        <script src="js/chat/api.js"></script>
         <script src="app.js"></script>
     <?php endif; ?>
 </body>

@@ -2,6 +2,7 @@
 require 'init.php';
 require 'chat_utils.php';
 require_once 'media_utils.php';
+require_once 'src/Services/ModerationService.php';
 
 header('Content-Type: application/json; charset=utf-8');
 
@@ -21,6 +22,8 @@ $groupId = isset($_POST['group_id']) ? (int) $_POST['group_id'] : 0;
 $userId = (int) $_SESSION['user_id'];
 $groupName = isset($_POST['group_name']) ? trim((string) $_POST['group_name']) : '';
 $groupAvatarUpload = isset($_FILES['group_avatar']) ? $_FILES['group_avatar'] : null;
+
+ModerationService::ensureUserNotBlocked($pdo, $userId);
 
 if ($groupId <= 0 || !isGroupCreator($pdo, $userId, $groupId)) {
     http_response_code(403);

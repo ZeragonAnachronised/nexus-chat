@@ -10,6 +10,8 @@ const messageForm = document.getElementById('messageForm');
 const messageInput = document.getElementById('messageInput');
 const messageImageInput = document.getElementById('messageImageInput');
 const messageImageButton = document.getElementById('messageImageButton');
+const messageDocumentInput = document.getElementById('messageDocumentInput');
+const messageDocumentButton = document.getElementById('messageDocumentButton');
 const messageImageStatus = document.getElementById('messageImageStatus');
 const messageImagePreviewWrap = document.getElementById('messageImagePreviewWrap');
 const messageImagePreview = document.getElementById('messageImagePreview');
@@ -59,6 +61,8 @@ const cancelDeleteGroupButton = document.getElementById('cancelDeleteGroupButton
 const confirmDeleteGroupButton = document.getElementById('confirmDeleteGroupButton');
 const openSearchModalButton = document.getElementById('openSearchModalButton');
 const openCreateGroupModalButton = document.getElementById('openCreateGroupModalButton');
+const imageViewerOverlay = document.getElementById('imageViewerOverlay');
+const imageViewerImage = document.getElementById('imageViewerImage');
 
 const currentUserId = Number(window.currentUserId || 0);
 let activeChatId = 0;
@@ -77,6 +81,7 @@ let readStateByMessageId = {};
 let activeReply = null;
 let pendingScrollMessageId = 0;
 let pendingGroupDelete = false;
+let pendingScrollToken = 0;
 
 function openModal(modal) {
     modal.classList.remove('hidden');
@@ -87,6 +92,22 @@ function closeModal(modal) {
     if (modal === deleteGroupConfirmModal) {
         pendingGroupDelete = false;
     }
+}
+
+function openImageViewer(imageUrl) {
+    if (!imageViewerOverlay || !imageViewerImage || !imageUrl) {
+        return;
+    }
+    imageViewerImage.src = imageUrl;
+    imageViewerOverlay.classList.remove('hidden');
+}
+
+function closeImageViewer() {
+    if (!imageViewerOverlay || !imageViewerImage) {
+        return;
+    }
+    imageViewerOverlay.classList.add('hidden');
+    imageViewerImage.src = '';
 }
 
 document.querySelectorAll('[data-close-modal]').forEach(function (button) {
@@ -105,6 +126,12 @@ document.querySelectorAll('[data-close-modal]').forEach(function (button) {
         }
     });
 });
+
+if (imageViewerOverlay) {
+    imageViewerOverlay.addEventListener('click', function () {
+        closeImageViewer();
+    });
+}
 
 function setChatVisibility(hasActiveChat) {
     chatWorkspace.classList.toggle('hidden', !hasActiveChat);
@@ -285,17 +312,30 @@ function clearGroupAvatarSelection(input, filenameNode, previewWrap, previewNode
 }
 
 function updateImageStatus() {
-    if (messageImageInput.files && messageImageInput.files[0]) {
-        messageImageStatus.textContent = 'Выбрано: ' + messageImageInput.files[0].name;
+    const imageSelected = messageImageInput.files && messageImageInput.files[0];
+    const documentSelected = messageDocumentInput.files && messageDocumentInput.files[0];
+    if (imageSelected || documentSelected) {
+        const selectedParts = [];
+        if (imageSelected) {
+            selectedParts.push('изображение: ' + messageImageInput.files[0].name);
+        }
+        if (documentSelected) {
+            selectedParts.push('документ: ' + messageDocumentInput.files[0].name);
+        }
+        messageImageStatus.textContent = 'Выбрано: ' + selectedParts.join(', ');
         messageImageStatus.classList.remove('hidden');
-        messageImagePreviewWrap.classList.remove('hidden');
+        messageImagePreviewWrap.classList.toggle('hidden', !imageSelected);
         clearMessageImageButton.classList.remove('hidden');
 
-        const reader = new FileReader();
-        reader.onload = function (e) {
-            messageImagePreview.src = e.target.result;
-        };
-        reader.readAsDataURL(messageImageInput.files[0]);
+        if (imageSelected) {
+            const reader = new FileReader();
+            reader.onload = function (e) {
+                messageImagePreview.src = e.target.result;
+            };
+            reader.readAsDataURL(messageImageInput.files[0]);
+        } else {
+            messageImagePreview.src = '';
+        }
     } else {
         messageImageStatus.textContent = '';
         messageImageStatus.classList.add('hidden');
@@ -307,6 +347,11 @@ function updateImageStatus() {
 
 function clearImageSelection() {
     messageImageInput.value = '';
+    updateImageStatus();
+}
+
+function clearDocumentSelection() {
+    messageDocumentInput.value = '';
     updateImageStatus();
 }
 
@@ -466,7 +511,7 @@ function deleteOwnMessage(messageId) {
     const body = new URLSearchParams();
     body.append('chat_type', activeChatType);
     body.append('message_id', String(messageId));
-    return fetch('delete_message.php', {
+    return (window.ChatApi ? window.ChatApi.postUrlEncoded('delete_message.php', body) : fetch('delete_message.php', {
         method: 'POST',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
         body: body.toString()
@@ -475,7 +520,27 @@ function deleteOwnMessage(messageId) {
             throw new Error('delete_error');
         }
         return res.json();
-    });
+    }));
+}
+
+function reportMessage(messageId) {
+    if (!messageId || !activeChatType) {
+        return Promise.reject(new Error('bad_message_id'));
+    }
+    const body = new URLSearchParams();
+    body.append('chat_type', activeChatType);
+    body.append('message_id', String(messageId));
+    body.append('reason_code', 'abuse');
+    return (window.ChatApi ? window.ChatApi.postUrlEncoded('report_message.php', body) : fetch('report_message.php', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: body.toString()
+    }).then(function (res) {
+        if (!res.ok) {
+            throw new Error('report_error');
+        }
+        return res.json();
+    }));
 }
 
 function setActiveChat(chatId, chatType, title, avatarUrl, isGroupCreator, clearMessages, firstUnreadMessageId) {
@@ -485,6 +550,7 @@ function setActiveChat(chatId, chatType, title, avatarUrl, isGroupCreator, clear
     activeGroupCreator = !!isGroupCreator;
 
     if (clearMessages) {
+        pendingScrollToken += 1;
         lastId = 0;
         readStateByMessageId = {};
         chatBox.innerHTML = '';
@@ -576,7 +642,24 @@ function createMessageRow(item) {
         image.className = 'message-image';
         image.src = item.image_url;
         image.alt = '';
+        image.addEventListener('click', function (e) {
+            e.stopPropagation();
+            openImageViewer(item.image_url);
+        });
         row.appendChild(image);
+    }
+
+    if (item.attachments && item.attachments.length > 0) {
+        for (let i = 0; i < item.attachments.length; i++) {
+            if (item.attachments[i].kind !== 'document') {
+                continue;
+            }
+            const link = document.createElement('a');
+            link.className = 'message-delete-button';
+            link.href = item.attachments[i].download_url;
+            link.textContent = 'Скачать документ: ' + item.attachments[i].original_name;
+            row.appendChild(link);
+        }
     }
 
     const time = document.createElement('div');
@@ -626,6 +709,22 @@ function createMessageRow(item) {
         }
 
         meta.appendChild(readStatus);
+    } else {
+        const reportBtn = document.createElement('button');
+        reportBtn.type = 'button';
+        reportBtn.className = 'message-delete-button';
+        reportBtn.textContent = 'Пожаловаться';
+        reportBtn.addEventListener('click', function () {
+            reportBtn.disabled = true;
+            reportMessage(item.id)
+                .then(function () {
+                    reportBtn.textContent = 'Жалоба отправлена';
+                })
+                .catch(function () {
+                    reportBtn.disabled = false;
+                });
+        });
+        meta.appendChild(reportBtn);
     }
 
     row.appendChild(meta);
@@ -769,24 +868,64 @@ function appendMessages(messages) {
     }
 
     const isInitialLoad = lastId === 0;
+    const existingIds = new Set();
+    const existingRows = chatBox.querySelectorAll('.message-row');
+    for (let i = 0; i < existingRows.length; i++) {
+        const renderedId = Number(existingRows[i].dataset.messageId || 0);
+        if (renderedId > 0) {
+            existingIds.add(renderedId);
+        }
+    }
 
     for (let i = 0; i < messages.length; i++) {
-        const row = createMessageRow(messages[i]);
-        chatBox.appendChild(row);
-        if (messageObserver) {
-            messageObserver.observe(row);
+        const messageId = Number(messages[i].id);
+        if (!messageId) {
+            continue;
         }
-        lastId = Number(messages[i].id);
+
+        if (!existingIds.has(messageId)) {
+            const row = createMessageRow(messages[i]);
+            chatBox.appendChild(row);
+            if (messageObserver) {
+                messageObserver.observe(row);
+            }
+            existingIds.add(messageId);
+        }
+
+        if (messageId > lastId) {
+            lastId = messageId;
+        }
     }
 
     if (isInitialLoad && pendingScrollMessageId > 0) {
-        const targetRow = chatBox.querySelector('[data-message-id="' + pendingScrollMessageId + '"]');
-        if (targetRow) {
-            targetRow.scrollIntoView({ block: 'center' });
-        } else {
-            chatBox.scrollTop = chatBox.scrollHeight;
-        }
-        pendingScrollMessageId = 0;
+        const currentToken = pendingScrollToken;
+
+        const tryScrollToPendingMessage = function (attempt) {
+            if (currentToken !== pendingScrollToken || pendingScrollMessageId <= 0) {
+                return;
+            }
+
+            const targetRow = chatBox.querySelector('[data-message-id="' + pendingScrollMessageId + '"]');
+            if (targetRow) {
+                targetRow.scrollIntoView({ block: 'center' });
+                pendingScrollMessageId = 0;
+                return;
+            }
+
+            if (attempt >= 8) {
+                chatBox.scrollTop = chatBox.scrollHeight;
+                pendingScrollMessageId = 0;
+                return;
+            }
+
+            window.setTimeout(function () {
+                tryScrollToPendingMessage(attempt + 1);
+            }, attempt < 3 ? 60 : 120);
+        };
+
+        window.requestAnimationFrame(function () {
+            tryScrollToPendingMessage(0);
+        });
         return;
     }
 
@@ -864,6 +1003,7 @@ function loadMessages() {
 }
 
 function resetNoChatState() {
+    pendingScrollToken += 1;
     activeChatId = 0;
     activeChatType = 'private';
     activeChatAvatarUrl = '';
@@ -960,8 +1100,11 @@ function sendMessage(text) {
     if (messageImageInput.files && messageImageInput.files[0]) {
         body.append('image', messageImageInput.files[0]);
     }
+    if (messageDocumentInput.files && messageDocumentInput.files[0]) {
+        body.append('document', messageDocumentInput.files[0]);
+    }
 
-    return fetch('send_message.php', {
+    return (window.ChatApi ? window.ChatApi.postFormData('send_message.php', body) : fetch('send_message.php', {
         method: 'POST',
         body: body
     }).then(function (res) {
@@ -969,7 +1112,7 @@ function sendMessage(text) {
             throw new Error('send_error');
         }
         return res.json();
-    });
+    }));
 }
 
 activeChatTitle.addEventListener('click', function (e) {
@@ -990,6 +1133,10 @@ messageImageButton.addEventListener('click', function () {
     messageImageInput.click();
 });
 
+messageDocumentButton.addEventListener('click', function () {
+    messageDocumentInput.click();
+});
+
 groupAvatarButton.addEventListener('click', function () {
     groupAvatarInput.click();
 });
@@ -1001,6 +1148,7 @@ groupManageAvatarButton.addEventListener('click', function () {
 });
 
 messageImageInput.addEventListener('change', updateImageStatus);
+messageDocumentInput.addEventListener('change', updateImageStatus);
 groupAvatarInput.addEventListener('change', function () {
     updateGroupAvatarPreview(groupAvatarInput, groupAvatarFilename, groupAvatarPreviewWrap, groupAvatarPreview, clearGroupAvatarButton);
 });
@@ -1016,6 +1164,7 @@ groupManageAvatarInput.addEventListener('change', function () {
 
 clearMessageImageButton.addEventListener('click', function () {
     clearImageSelection();
+    clearDocumentSelection();
 });
 
 clearGroupAvatarButton.addEventListener('click', function () {
@@ -1084,8 +1233,9 @@ messageForm.addEventListener('submit', function (e) {
 
     const text = messageInput.value.trim();
     const hasImage = messageImageInput.files && messageImageInput.files[0];
+    const hasDocument = messageDocumentInput.files && messageDocumentInput.files[0];
 
-    if (text === '' && !hasImage) {
+    if (text === '' && !hasImage && !hasDocument) {
         return;
     }
 
@@ -1096,12 +1246,16 @@ messageForm.addEventListener('submit', function (e) {
             if (data.ok) {
                 messageInput.value = '';
                 clearImageSelection();
+                clearDocumentSelection();
                 clearReply();
                 loadMessages();
                 loadChats(true);
             }
         })
-        .catch(function () {})
+        .catch(function () {
+            messageImageStatus.textContent = 'Не удалось отправить сообщение (возможно, аккаунт ограничен)';
+            messageImageStatus.classList.remove('hidden');
+        })
         .finally(function () {
             isSending = false;
         });

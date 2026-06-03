@@ -2,6 +2,7 @@
 require 'init.php';
 require 'chat_utils.php';
 require_once 'media_utils.php';
+require_once 'lib/CryptoService.php';
 
 header('Content-Type: application/json; charset=utf-8');
 
@@ -41,6 +42,10 @@ if ($chatType === 'private') {
                 pm.id,
                 pm.sender_id,
                 pm.message_text,
+                pm.message_ciphertext,
+                pm.message_nonce,
+                pm.message_tag,
+                pm.message_key_version,
                 pm.image_path,
                 pm.created_at,
                 pm.reply_to_message_id,
@@ -52,6 +57,10 @@ if ($chatType === 'private') {
                       AND pmr.user_id <> pm.sender_id
                 ) AS is_read,
                 parent.message_text AS parent_message_text,
+                parent.message_ciphertext AS parent_message_ciphertext,
+                parent.message_nonce AS parent_message_nonce,
+                parent.message_tag AS parent_message_tag,
+                parent.message_key_version AS parent_message_key_version,
                 parent.image_path AS parent_image_path,
                 parent_user.nickname AS parent_nickname
              FROM private_messages pm
@@ -69,6 +78,10 @@ if ($chatType === 'private') {
                 pm.id,
                 pm.sender_id,
                 pm.message_text,
+                pm.message_ciphertext,
+                pm.message_nonce,
+                pm.message_tag,
+                pm.message_key_version,
                 pm.image_path,
                 pm.created_at,
                 pm.reply_to_message_id,
@@ -80,6 +93,10 @@ if ($chatType === 'private') {
                       AND pmr.user_id <> pm.sender_id
                 ) AS is_read,
                 parent.message_text AS parent_message_text,
+                parent.message_ciphertext AS parent_message_ciphertext,
+                parent.message_nonce AS parent_message_nonce,
+                parent.message_tag AS parent_message_tag,
+                parent.message_key_version AS parent_message_key_version,
                 parent.image_path AS parent_image_path,
                 parent_user.nickname AS parent_nickname
              FROM private_messages pm
@@ -99,6 +116,10 @@ if ($chatType === 'private') {
                 pm.id,
                 pm.sender_id,
                 pm.message_text,
+                pm.message_ciphertext,
+                pm.message_nonce,
+                pm.message_tag,
+                pm.message_key_version,
                 pm.image_path,
                 pm.created_at,
                 pm.reply_to_message_id,
@@ -110,6 +131,10 @@ if ($chatType === 'private') {
                       AND gmr.user_id <> pm.sender_id
                 ) AS read_count,
                 parent.message_text AS parent_message_text,
+                parent.message_ciphertext AS parent_message_ciphertext,
+                parent.message_nonce AS parent_message_nonce,
+                parent.message_tag AS parent_message_tag,
+                parent.message_key_version AS parent_message_key_version,
                 parent.image_path AS parent_image_path,
                 parent_user.nickname AS parent_nickname
              FROM group_messages pm
@@ -127,6 +152,10 @@ if ($chatType === 'private') {
                 pm.id,
                 pm.sender_id,
                 pm.message_text,
+                pm.message_ciphertext,
+                pm.message_nonce,
+                pm.message_tag,
+                pm.message_key_version,
                 pm.image_path,
                 pm.created_at,
                 pm.reply_to_message_id,
@@ -138,6 +167,10 @@ if ($chatType === 'private') {
                       AND gmr.user_id <> pm.sender_id
                 ) AS read_count,
                 parent.message_text AS parent_message_text,
+                parent.message_ciphertext AS parent_message_ciphertext,
+                parent.message_nonce AS parent_message_nonce,
+                parent.message_tag AS parent_message_tag,
+                parent.message_key_version AS parent_message_key_version,
                 parent.image_path AS parent_image_path,
                 parent_user.nickname AS parent_nickname
              FROM group_messages pm
@@ -152,9 +185,58 @@ if ($chatType === 'private') {
     $messages = $stmt->fetchAll();
 }
 
+$attachmentStmt = $pdo->prepare(
+    'SELECT id, kind, mime_type, original_name
+     FROM message_attachments
+     WHERE chat_type = ? AND message_id = ?
+     ORDER BY id ASC'
+);
+
 foreach ($messages as &$message) {
+    $legacyMessageText = isset($message['message_text']) ? (string) $message['message_text'] : '';
+    $decryptedMessage = CryptoService::decrypt(
+        $message['message_ciphertext'] ?? null,
+        $message['message_nonce'] ?? null,
+        $message['message_tag'] ?? null,
+        $message['message_key_version'] ?? null,
+        [
+            'chat_type' => $chatType,
+            'chat_id' => $chatId,
+        ]
+    );
+    $message['message_text'] = $decryptedMessage !== '' ? $decryptedMessage : $legacyMessageText;
+
+    $legacyParentText = isset($message['parent_message_text']) ? (string) $message['parent_message_text'] : '';
+    $decryptedParent = CryptoService::decrypt(
+        $message['parent_message_ciphertext'] ?? null,
+        $message['parent_message_nonce'] ?? null,
+        $message['parent_message_tag'] ?? null,
+        $message['parent_message_key_version'] ?? null,
+        [
+            'chat_type' => $chatType,
+            'chat_id' => $chatId,
+        ]
+    );
+    $message['parent_message_text'] = $decryptedParent !== '' ? $decryptedParent : $legacyParentText;
+
     $message['avatar_url'] = buildAvatarUrl((int) $message['sender_id']);
     $message['image_url'] = !empty($message['image_path']) ? buildMessageImageUrl($chatType, (int) $message['id']) : null;
+    $attachmentStmt->execute([$chatType, (int) $message['id']]);
+    $attachments = $attachmentStmt->fetchAll();
+    for ($i = 0; $i < count($attachments); $i++) {
+        $attachments[$i]['id'] = (int) $attachments[$i]['id'];
+        $attachments[$i]['download_url'] = 'media.php?action=attachment&chat_type=' . urlencode($chatType) . '&attachment_id=' . $attachments[$i]['id'];
+    }
+    $message['attachments'] = $attachments;
+
+    if (!$message['image_url']) {
+        for ($i = 0; $i < count($attachments); $i++) {
+            if ($attachments[$i]['kind'] === 'image') {
+                $message['image_url'] = $attachments[$i]['download_url'];
+                break;
+            }
+        }
+    }
     $message['reply_to_message_id'] = $message['reply_to_message_id'] ? (int) $message['reply_to_message_id'] : null;
     $message['parent_has_image'] = !empty($message['parent_image_path']);
     $message['is_read'] = !empty($message['is_read']);
